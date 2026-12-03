@@ -189,23 +189,40 @@
 
 파이는 집 공유기 안이라 클라우드가 먼저 붙을 수 없다. 파이가 연결을 열어 두고, 클라우드는 그 연결로 앱의 요청을 파이에 전달한다.
 
-### 9.0 지금 배포된 클라우드 (2026-11-26 확인)
+### 9.0 지금 배포된 클라우드 (2026-12-03 확인, `origin/main` `bad0fd7`)
 
 실제 클라우드는 `../rad2-cloud-backend`(`origin/main`, `https://rad2-cloud.onrender.com`)다. 아래 9.1~9.4 중 **지금 있는 것은 이 표뿐**이고, 나머지는 계획이다. 앱 쪽 계약은 이 표를 기준으로 맞춘다.
+(로컬 사본이 뒤처져 있을 수 있으니 확인할 때는 `git fetch` 후 `origin/main` 을 본다.)
+
+**앱 ↔ 클라우드** (`app_api.py`, `photo_api.py`, `live_api.py`)
 
 | 경로 | 지금 동작 |
 | --- | --- |
 | `GET /health` | `{"status": "ok", "service": "rad2-cloud"}` (인증 없음) |
 | `POST /api/pair` | 코드를 **Render 환경변수 `RAD2_PAIR_CODE`** 와 비교한다. 맞으면 `{"token"}`, 틀리면 401 `bad_code`, 환경변수가 없으면 503 `not_configured`. 파이의 `pair_code.txt`는 쓰지 않는다 |
-| `GET /api/info` | 인증 없이 고정 값(`name: "doorradar"`, `version`, `model`, `model_version`, `region`)을 준다. 파이에서 받아 오는 값이 아니다 |
-| `GET /api/events`, `GET /api/events/{id}` | 4장과 같다(Bearer 토큰). 이벤트 `id`는 **클라우드 id**이고 파이 id(`edge_event_id`)와 다르다. `photo`는 지금 항상 `false` |
+| `GET /api/info` | 인증 없이 고정 값(`name: "doorradar"`, `host`, `version`, `model`, `model_version`, `region`)을 준다. 파이에서 받아 오는 값이 아니다 |
+| `GET /api/events` | 4장과 같다(Bearer 토큰). `since`는 **`t > since`**(같은 시각은 빠짐), `limit` 기본 50·최대 500, `abnormal`. 최신순(`t DESC, id DESC`) |
+| `GET /api/events/{id}` | 4장과 같다(final 은 `behaviors`·`track` 포함). 이벤트 `id`는 **클라우드 id**이고 파이 id(`edge_event_id`)와 다르다. `photo`는 파이가 원본 사진을 올리면 `true` |
 | `POST /api/events/{id}/label` | 4장과 같다. 클라우드 DB에만 저장하고 파이에는 전하지 않는다 |
-| `GET /api/status` | 4장 형식이지만 파이가 상태를 아직 안 올려서 `radar: "disconnected"`, 나머지는 대부분 `null`, `status_source: "unavailable"`. `last_event_at`만 실제 값 |
+| `GET /api/events/{id}/photo` | JPEG(`?thumb=1`이면 썸네일, 없으면 원본). 사진이 없으면 404 `no_photo`, 이벤트가 없으면 404 `not_found`. PostgreSQL(`event_photos`)에 저장 |
+| `GET /api/photos/pending` | `{"ids": [...]}`: 이 폰(앱 토큰)이 아직 ack 안 한, 원본 사진이 있는 **최근 30일** 이벤트. 오래된 순, 최대 500 |
+| `POST /api/photos/ack` | `{"ids"}` → `{"acked": <이 폰이 지금까지 ack 한 총수>}`. 원본이 바뀌면(다시 올리면) 그 사진의 ack 는 지워져 다시 pending 에 나온다. **ack 해도 클라우드에서 지우지 않는다**(9.2의 "모두 받으면 삭제·7일"은 아직 없음) |
+| `GET /api/status` | 4장 형식. 파이가 `/ws/device/live`로 붙어 상태를 올리면(15초 안) 그 값(`status_source: "pi"`), 아니면 대부분 `null`(`status_source: "unavailable"`). `radar`는 실시간 연결 기준 `ok`·`connecting`·`stale`·`disconnected`. `last_event_at`은 늘 실제 값. `pending_photos`는 늘 0 |
 | `GET / PUT /api/settings` | 4장 형식. **클라우드 DB에만** 저장하고 파이에는 아직 전하지 않는다. `notify`는 이상 상황 3가지만, `camera_prob` 0~1, `camera_hold_s` 0~10, `region`·`device_keep_days`는 무시, 모르는 키는 400 `unknown_setting` |
 | `PUT /api/push_token` | `{"token", "platform"?: "android" \| "ios"}` → `{"ok": true, "platform"}`. `camera` 이벤트가 오면 클라우드가 FCM을 보낸다 |
-| `POST /api/device/events` | 파이 → 클라우드 이벤트 올리기(9.3). 헤더 `X-Device-Key` |
+| WS `/ws/live?token=` | 앱 토큰으로 인증(틀리면 close 1008). **`frame`만 보낸다**: 파이 frame 을 그대로 중계하고, 1초 동안 새 frame 이 없으면 빈 frame(`people: []`, `radar`: `connecting`·`stale`·`disconnected`)을 보내 앱의 2초 감시가 끊지 않게 한다. frame 에 `pi` 필드는 없다(파이가 안 붙어 있으면 `radar: "disconnected"`). **`event` 메시지는 아직 안 보낸다** → 아래 "앱의 대응" |
 
-- **없는 것 (404)**: `/api/radar/reconnect`, `/api/events/{id}/photo`, `/api/photos/pending`·`ack`, `/ws/live`, 파이 접속 상태(`pi`), 사진 올리기. 그래서 실제 클라우드에 붙은 앱은 기록·정답 표시·설정·푸시는 되지만, 홈 실시간 지도는 "연결 안 됨"이고 기기 상태는 레이더 끊김으로 보인다.
+**파이 → 클라우드** (`device_events.py`, `photo_api.py`, `live_api.py`. 파이 쪽은 `../pi_server/cloud.py`·`cloud_live.py`)
+
+| 경로 | 지금 동작 |
+| --- | --- |
+| `POST /api/device/events` | 이벤트 올리기(9.3 본문). 헤더 `X-Device-Key`. 저장 뒤 camera 이벤트면 FCM 을 보낸다. 앱 `/ws/live`로는 알리지 않는다 |
+| `POST /api/device/events/{edge_event_id}/photo` | `image/jpeg` 원본(최대 3MB), `?thumb=1`이면 썸네일(최대 512KB). 헤더 `X-Device-Key`. **이벤트를 먼저 올려야** 한다(없으면 404). 원본을 올리면 이벤트 `photo = true` |
+| WS `/ws/device/live?device_id=rad2pi` | 헤더 `X-Device-Key`. 파이가 `{"type": "frame", ...}`(4장 frame 그대로)과 `{"type": "status", "device_id", "radar", ...}`(**평평한 형식**, 9.3 계획의 `status: {...}` 감싸기 아님)를 보낸다. 다른 `type`은 무시. 메모리에만 두고 DB 에 저장하지 않는다. 새 연결이 오면 이전 연결은 끊는다 |
+
+- **없는 것 (404)**: `/api/radar/reconnect`, 파이 접속 상태 필드(`pi`), 클라우드 → 파이 명령(`cmd`·`viewers`·`photo_request`), 사진 자동 삭제.
+- **앱의 대응**: 클라우드 `/ws/live`가 `event`를 안 보내므로, 앱은 화면에 있는 동안 **10초마다 `/api/events?since=<마지막 t>`** 로 새 이벤트를 확인하고, 앱이 켜져 있을 때 온 FCM 푸시도 확인 신호로 쓴다(`lib/state/events.dart` `poll()`). 클라우드가 `event`를 보내기 시작해도 안전망으로 남겨 둔다(겹치면 같은 id 라 덮어쓴다).
+- **클라우드 담당에게 요청 중**: `POST /api/device/events` 저장 직후 `/ws/live` 구독자에게 `{"type": "event", "event": {/* GET /api/events/{id} 그대로 */}}`를 보내기. 지금 구독 큐는 `maxsize=1`이라 frame 이 event 를 밀어낼 수 있으니 event 는 따로(버리지 않게) 보내야 한다.
 - **시각**: 클라우드는 `t` 등을 UTC(`+00:00`)로 준다. 시각 자체는 같으니 앱은 시간대를 붙여 파싱하고 한국 시간으로 보여 준다.
 - **기기 한 대**: 클라우드는 `device_id = "rad2pi"` 하나만 받는다. 페어링한 모든 폰이 이 기기를 본다.
 - **페어링 코드 맞추기**: Render의 `RAD2_PAIR_CODE`와 앱에 입력하는 코드가 같아야 한다. 파이 코드와는 관계없지만, 헷갈리지 않게 파이 `config.toml`의 `pair_code`도 같은 값으로 고정해 두기를 권한다(비우면 파이가 켤 때마다 새 코드를 만든다).
@@ -239,7 +256,8 @@
 **지금 구현 (HTTP로 올리기만)**: 파이(`../pi_server/cloud.py`, 형식은 `../pi_server/docs/CLOUD_API.md`)가 이벤트가 생기거나 바뀔 때 `POST /api/device/events`로 올린다.
 헤더 `X-Device-Key`는 Render 환경변수 `RAD2_DEVICE_API_KEY`와 같아야 하고(틀리면 401, 없으면 503), `device_id`는 `"rad2pi"`만 받는다(아니면 403).
 본문은 `{"device_id", "edge_event_id", "kind", "person", "t", "situation", "prob", "abnormal", "started_at"?, "ended_at"?, "photo"?, "details": {/* final 의 end_situation·behaviors·reason·path·also·track */}}`이고, 클라우드는 `(device_id, edge_event_id)`로 덮어쓴다.
-파이는 사진도 `POST /api/device/events/{edge_event_id}/photo`로 올리지만 클라우드에 이 경로가 아직 없다. 클라우드 → 파이 방향(설정 바꾸기, 실시간 프레임, 접속 상태)도 아직 없다.
+사진은 `POST /api/device/events/{edge_event_id}/photo`(이벤트를 먼저 올린 뒤), 실시간 frame·상태는 `wss://<클라우드>/ws/device/live`(`../pi_server/cloud_live.py`)로 올린다(9.0 표).
+클라우드 → 파이 방향(설정 바꾸기·레이더 다시 연결·정답 전달·사진 다시 올리기 요청)은 아직 없다.
 
 **계획 (아래, 클라우드에 아직 없음)**: 목 서버의 바깥 파이 모드(`MOCK_EXTERNAL_PI=1`)가 클라우드 쪽을, `mock_server/fake_pi_client.py`가 파이 쪽을 이대로 구현해 두었다. 둘을 붙여 보면 순서를 그대로 확인할 수 있다. 계획에서는 페어링 코드를 `hello.pair_code`로 알리지만, 지금 클라우드는 9.0의 고정 코드를 쓴다.
 

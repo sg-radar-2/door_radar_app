@@ -245,13 +245,13 @@ class EventSyncNotifier extends Notifier<int> {
       }
     });
 
-    // WebSocket 이 안 붙어 있으면(클라우드 WS 장애·재연결 중) 주기적으로 새 이벤트 확인.
-    // 붙어 있으면 이벤트가 WebSocket 으로 오니 확인하지 않는다. 앱이 화면에 없으면 쉰다(그동안은 FCM).
+    // 주기적으로 새 이벤트 확인. 지금 클라우드 /ws/live 는 frame 만 보내고 event 는 안 보내서(SPEC 9.0)
+    // WebSocket 이 "연결됨"이어도 확인한다. 클라우드가 event 를 보내게 돼도 안전망으로 둔다(같은 id 는 덮어씀).
+    // 앱이 화면에 없으면 쉰다(그동안은 FCM).
     final every = ref.read(eventPollIntervalProvider);
     if (every != null) {
       final timer = Timer.periodic(every, (_) {
-        final c = ref.read(connectionProvider);
-        if (!c.isPaired || c.status == LinkStatus.connected) return;
+        if (!ref.read(connectionProvider).isPaired) return;
         if (ref.read(connectionProvider.notifier).isLivePaused) return;
         poll();
       });

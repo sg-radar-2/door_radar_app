@@ -203,14 +203,21 @@ void main() {
       'situation': '귀가', 'prob': 0.9, 'abnormal': false, 'photo': false, 'label': null,
     };
 
-    testWidgets('WebSocket 이 안 붙어 있으면 10초마다 새 이벤트를 확인해 바로 보인다', (tester) async {
+    testWidgets('WebSocket 이 연결됨이어도 10초마다 새 이벤트를 확인한다 (클라우드가 event 를 안 보냄)', (tester) async {
       await pumpApp(tester, saved: saved);
       newEvents = [arrived];
-
-      // 붙어 있으면 WebSocket 으로 오니 확인하지 않는다
-      await tester.pump(const Duration(seconds: 11));
+      await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
-      expect(find.text('귀가'), findsNothing);
+      expect(find.text('귀가'), findsNothing); // 아직 10초 전
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('귀가'), findsOneWidget);
+    });
+
+    testWidgets('WebSocket 이 안 붙어 있어도 10초마다 새 이벤트를 확인해 바로 보인다', (tester) async {
+      await pumpApp(tester, saved: saved);
+      newEvents = [arrived];
 
       sockets.single.emit(const LiveSocketState(LiveSocketStatus.retrying, retryIn: Duration(seconds: 8)));
       await flush(tester);
