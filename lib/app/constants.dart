@@ -21,6 +21,13 @@ abstract final class PiServer {
   static const reconnectDelays = [1, 2, 4, 8]; // 초, 마지막 값을 계속 반복
 }
 
+/// 촬영(camera) 이벤트는 `ended_at` 이 늘 없다(SPEC 4장). 같은 사람의 final 이 오면 끝난 것인데,
+/// 파이는 판정이 "판단 중"으로 끝나거나 재시작하면 final 을 내지 않는다.
+/// 그래서 촬영 뒤 이 시간이 지나도 final 이 없으면 "진행 중"으로 보이지 않는다.
+abstract final class CameraEvent {
+  static const ongoingFor = Duration(minutes: 10);
+}
+
 /// 사진 보관: 폰이 오래 보관하고 파이는 30일 임시 보관만 한다.
 abstract final class PhotoKeep {
   static const defaultDays = 300;

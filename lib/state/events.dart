@@ -376,13 +376,26 @@ final eventDaysProvider = FutureProvider.autoDispose<List<DayCount>>((ref) {
 
 /// 기록 목록에 보일 것: 같은 사람의 최종 판정이 나왔으면 촬영(camera) 이벤트는 숨긴다
 /// (사진은 최종 판정 쪽에서 보여 준다). 아직 진행 중인 사람의 촬영 이벤트는 남긴다.
+/// 같은 사람인지는 `started_at` 시각으로 본다 — 문자열 표기(`+09:00` / `Z`, 소수점)가 달라도 같은 순간이면 같다.
 List<StoredEvent> historyRows(List<StoredEvent> events) {
-  final finals = {for (final s in events) if (s.event.kind == EventKind.finalResult) s.event.startedAt};
+  final finals = {
+    for (final s in events)
+      if (s.event.kind == EventKind.finalResult) ?_startedMs(s.event),
+  };
   return [
     for (final s in events)
-      if (s.event.kind != EventKind.camera || !finals.contains(s.event.startedAt)) s,
+      if (s.event.kind != EventKind.camera || !finals.contains(_startedMs(s.event))) s,
   ];
 }
+
+int? _startedMs(Event e) => DateTime.tryParse(e.startedAt)?.millisecondsSinceEpoch;
+
+/// 촬영(camera) 이벤트가 아직 진행 중으로 보일지. 끝난 시각이 없고, 촬영한 지 [CameraEvent.ongoingFor] 안.
+/// (같은 사람의 final 이 오면 [historyRows] 가 camera 행을 숨긴다)
+bool cameraOngoing(Event e, {DateTime? now}) =>
+    e.kind == EventKind.camera &&
+    e.endedAt == null &&
+    (now ?? DateTime.now()).difference(e.time) < CameraEvent.ongoingFor;
 
 class DaySummary {
   const DaySummary({required this.total, required this.abnormal, required this.photos});

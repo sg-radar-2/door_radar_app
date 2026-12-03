@@ -353,7 +353,7 @@ class EventRow extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 3),
-                      Text('$time · ${eventMeta(e)}',
+                      Text([time, eventMeta(e)].where((s) => s.isNotEmpty).join(' · '),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12, color: AppColors.muted)),
@@ -374,11 +374,12 @@ class EventRow extends StatelessWidget {
   }
 }
 
-/// 목록 메타 문구. 이상: "1분 23초 · 촬영", 정상: 경로 끝("외곽으로 사라짐"), 진행 중 촬영: "진행 중 · 촬영"
-String eventMeta(Event e) {
+/// 목록 메타 문구. 이상: "1분 23초 · 촬영", 정상: 경로 끝("외곽으로 사라짐"), 진행 중 촬영: "진행 중 · 촬영".
+/// final 없이 오래된 촬영 이벤트는 "촬영"만 ([cameraOngoing]).
+String eventMeta(Event e, {DateTime? now}) {
   final parts = <String>[];
   if (e.kind == EventKind.camera) {
-    parts.add('진행 중');
+    if (cameraOngoing(e, now: now)) parts.add('진행 중');
   } else if (e.abnormal || e.path == null) {
     final d = eventDuration(e);
     if (d != null) parts.add(formatSeconds(d.inMilliseconds / 1000));

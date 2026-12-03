@@ -353,6 +353,19 @@ class _Badge extends StatelessWidget {
 
 // ---------------------------------------------------------------- 판정
 
+/// 판정 아래 시각 줄. 끝남: "15:02:17 – 15:03:40 · 1분 23초", 진행 중 촬영: "15:02:17부터 · 진행 중 촬영",
+/// final 없이 오래된 촬영: "15:02:17부터 · 15:03:10 촬영" ([cameraOngoing]).
+String timeRange(Event e, {DateTime? now}) {
+  final hms = DateFormat('HH:mm:ss');
+  final start = hms.format(e.startedTime.toLocal());
+  final end = e.endedTime;
+  if (end == null) {
+    return cameraOngoing(e, now: now) ? '$start부터 · 진행 중 촬영' : '$start부터 · ${hms.format(e.time.toLocal())} 촬영';
+  }
+  final d = eventDuration(e);
+  return '$start – ${hms.format(end.toLocal())}${d == null ? '' : ' · ${formatSeconds(d.inMilliseconds / 1000)}'}';
+}
+
 class _Heading extends StatelessWidget {
   const _Heading({required this.event});
 
@@ -361,12 +374,7 @@ class _Heading extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = event;
-    final hms = DateFormat('HH:mm:ss');
-    final d = eventDuration(e);
-    final range = e.endedTime == null
-        ? '${hms.format(e.startedTime.toLocal())}부터 · 진행 중 촬영'
-        : '${hms.format(e.startedTime.toLocal())} – ${hms.format(e.endedTime!.toLocal())}'
-            '${d == null ? '' : ' · ${formatSeconds(d.inMilliseconds / 1000)}'}';
+    final range = timeRange(e);
     const big = TextStyle(fontSize: 30, height: 36 / 30, fontWeight: FontWeight.w600, letterSpacing: -1, color: AppColors.ink);
 
     return Column(

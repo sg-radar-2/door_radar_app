@@ -35,8 +35,31 @@ void main() {
   test('목록 메타 문구 (와이어프레임: "1분 23초 · 촬영", "외곽으로 나감" 류)', () {
     expect(eventMeta(ev(1, situation: '장시간 체류', abnormal: true, photo: true)), '1분 23초 · 촬영');
     expect(eventMeta(ev(2, path: '외곽에서 들어옴(2.7m) → 문으로 사라짐(0.4m)')), '문으로 사라짐');
-    expect(eventMeta(ev(3, kind: 'camera', abnormal: true, photo: true, ended: null)), '진행 중 · 촬영');
+    final cam = ev(3, kind: 'camera', abnormal: true, photo: true, ended: null); // t = 15:03:10
+    final soon = DateTime.parse('2026-11-19T15:05:00+09:00');
+    final later = DateTime.parse('2026-11-19T15:20:00+09:00');
+    expect(eventMeta(cam, now: soon), '진행 중 · 촬영');
+    expect(eventMeta(cam, now: later), '촬영'); // final 없이 10분 지남
     expect(pathEnd('왼쪽 외곽 → 오른쪽 외곽'), '오른쪽 외곽');
+  });
+
+  test('촬영 이벤트: final 이 없으면 10분 동안만 진행 중', () {
+    final cam = ev(3, kind: 'camera', abnormal: true, photo: true, ended: null);
+    expect(cameraOngoing(cam, now: DateTime.parse('2026-11-19T15:13:09+09:00')), isTrue);
+    expect(cameraOngoing(cam, now: DateTime.parse('2026-11-19T15:13:10+09:00')), isFalse);
+    expect(cameraOngoing(ev(4)), isFalse); // final 은 진행 중이 아니다
+
+    expect(timeRange(cam, now: DateTime.parse('2026-11-19T15:05:00+09:00')), endsWith('부터 · 진행 중 촬영'));
+    expect(timeRange(cam, now: DateTime.parse('2026-11-19T15:20:00+09:00')), endsWith(' 촬영'));
+    expect(timeRange(cam, now: DateTime.parse('2026-11-19T15:20:00+09:00')), isNot(contains('진행 중')));
+  });
+
+  test('같은 사람인지는 started_at 시각으로 (표기가 달라도 같은 순간이면 숨긴다)', () {
+    final rows = historyRows([
+      StoredEvent(ev(2, started: '2026-11-19T06:02:17.000Z')),
+      StoredEvent(ev(1, kind: 'camera', photo: true, started: '2026-11-19T15:02:17+09:00', ended: null)),
+    ]);
+    expect(rows.map((s) => s.event.id), [2]);
   });
 
   test('나온 행동: 이상 먼저, 끝날 때 판정 표시', () {
