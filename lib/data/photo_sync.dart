@@ -32,7 +32,8 @@ class PhotoSyncResult {
 /// 파이에서 아직 안 받은 사진을 폰으로 옮긴다 (SPEC 6장).
 ///
 /// 1. `GET /api/photos/pending` → id 목록
-/// 2. 각 id 를 `/api/events/{id}`(메타) + `/photo`(원본)로 받아 [LocalStore] 에 저장
+/// 2. 각 id 의 `/photo`(원본)를 받아 [LocalStore] 에 저장. 메타는 폰에 없을 때만 `/api/events/{id}`.
+///    camera 를 먼저 받고, 같은 사람의 final 은 그 사진을 같이 쓴다.
 /// 3. 저장이 끝난 id 만 `POST /api/photos/ack`
 ///
 /// 앱 시작 · WebSocket 재연결 · 새 camera 이벤트 때 부른다. 돌고 있는 중에 또 부르면
@@ -79,24 +80,44 @@ class PhotoSync {
     var saved = 0;
     var shared = 0;
     var failed = 0;
+
+    // 1) 메타: catchUp 이 `/api/events` 목록으로 이미 폰에 넣어 둔 것은 다시 받지 않는다.
+    //    폰에 없는 것만 `/api/events/{id}` 로 받는다.
+    final todo = <Event>[];
     for (final id in ids) {
       try {
         final have = await store.get(id);
-        if (have?.photoPath == null) {
-          final event = await api.event(id);
-          if (event.kind == EventKind.finalResult && await store.photoFor(event) != null) {
-            // final 은 같은 사람의 첫 camera 사진을 가리킨다. 그 사진이 이미 폰에 있으면 다시 받지 않는다
-            // (상세·기록 화면은 photoFor 로 그 사진을 보여 준다).
-            await store.upsert(event);
-            shared++;
-          } else {
-            final jpeg = await api.photo(id);
-            await store.savePhoto(event, jpeg);
-            saved++;
-          }
+        if (have?.photoPath != null) {
+          // 이미 폰에 있으면(지난번 ack 실패) 받지 않고 ack 만
+          done.add(id);
+        } else {
+          todo.add(have?.event ?? await api.event(id));
         }
-        // 이미 폰에 있으면(지난번 ack 실패) 받지 않고 ack 만
-        done.add(id);
+      } catch (_) {
+        failed++;
+      }
+    }
+
+    // 2) camera 를 먼저 받아야 같은 사람의 final 이 그 사진을 같이 쓴다(사진을 두 번 받지 않게).
+    todo.sort((a, b) {
+      final ca = a.kind == EventKind.camera ? 0 : 1;
+      final cb = b.kind == EventKind.camera ? 0 : 1;
+      return ca != cb ? ca - cb : a.id - b.id;
+    });
+
+    for (final event in todo) {
+      try {
+        if (event.kind == EventKind.finalResult && await store.photoFor(event) != null) {
+          // final 은 같은 사람의 첫 camera 사진을 가리킨다. 그 사진이 이미 폰에 있으면 다시 받지 않는다
+          // (상세·기록 화면은 photoFor 로 그 사진을 보여 준다).
+          await store.upsert(event);
+          shared++;
+        } else {
+          final jpeg = await api.photo(event.id);
+          await store.savePhoto(event, jpeg);
+          saved++;
+        }
+        done.add(event.id);
       } catch (_) {
         failed++;
       }

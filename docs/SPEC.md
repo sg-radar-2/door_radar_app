@@ -173,6 +173,7 @@
 - `/api/status` 추가 필드: `radar_host`, `radar_error`, `camera_backend`(`helper`·`rpicam`·`fake`·`none`), `judge_error`, `pending_photos`. `radar`는 `ok | connecting | disconnected | stale`(2초 넘게 프레임 없음), `camera`는 `ok | error | none`, `cpu_temp_c`는 없을 수 있음(null).
 - 실시간 프레임의 사람 `id`(`T3+7`)의 숫자는 레이더 ID가 아니라 서버가 매긴 등장 번호다. 판정에 아직 안 들어간 새 사람도 `판단 중`으로 온다.
 - `final` 이벤트에 `also`(같은 확률로 동점인 다른 이상 행동 목록, 보통 빈 배열)가 있다.
+- **`camera` 이벤트는 사람마다 하나** (2026-12-03): 이상 상황이 바뀔 때마다(배회 → 장시간 체류 …) 따로 내지 않는다. 첫 이상 후보가 나온 순간 사진만 찍어 두고, 그때부터 `decide_s`(기본 60초) 동안 또는 사람이 사라질 때까지 후보를 모아 확률이 가장 높은 상황 하나로 `camera` 이벤트를 낸다. 그래서 알림(앱 배너·FCM)도 사람마다 한 번이고, 길게 머물면 처음 이상 후보부터 최대 60초 늦게 온다. `t`는 이벤트를 낸 시각, 사진은 첫 후보 때 찍은 것.
 - `final`의 `photo`는 같은 사람의 첫 `camera` 사진을 가리키고, pending에는 둘 다 나온다. 앱은 같은 사람(`started_at`)의 camera 사진이 이미 폰에 있으면 final 사진은 다시 받지 않고 ack만 한다.
 
 ## 9. 클라우드 연결 (2026-11-25 결정)

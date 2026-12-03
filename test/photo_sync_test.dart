@@ -83,6 +83,21 @@ void main() {
     expect(await store.photoFor(fin.event), (await store.get(128))!.photoPath);
   });
 
+  test('pending 순서가 final 먼저여도 camera 를 먼저 받아 사진은 한 번만', () async {
+    pending = [200, 128];
+    final r = await sync.run();
+    expect(photoFetched, [128]);
+    expect(r.saved, 1);
+    expect(r.shared, 1);
+  });
+
+  test('폰에 이미 있는 메타는 /api/events/{id} 로 다시 받지 않는다', () async {
+    await store.upsertAll([for (final id in pending) Event.fromJson(eventBody(id))]);
+    final r = await sync.run();
+    expect(r.saved, 3);
+    expect(adapter.requests.where((o) => RegExp(r'^/api/events/\d+$').hasMatch(o.path)), isEmpty);
+  });
+
   test('camera 사진을 못 받았으면 final 사진은 따로 받는다', () async {
     pending = [128, 200];
     brokenPhotos = {128};
