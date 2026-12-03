@@ -169,6 +169,15 @@ class ConnectionNotifier extends Notifier<PiConnection> {
   bool _paused = false;
   bool _announceOnConnect = false;
 
+  /// 앱이 화면에서 사라져 실시간 연결을 쉬는 중인지 ([pauseLive])
+  bool get isLivePaused => _paused;
+
+  /// WebSocket 이 아닌 길(주기 확인·푸시)로 찾은 새 이벤트를 실시간 이벤트처럼 흘려보낸다.
+  /// 홈 최근 기록·이상 상황 배너·폰 저장소가 WebSocket 으로 받은 것과 똑같이 처리한다.
+  void injectEvent(Event e) {
+    if (!_messages.isClosed) _messages.add(LiveEventMessage(e));
+  }
+
   /// 앱이 화면에서 사라지면 실시간 연결을 끊는다 (초당 5번 프레임 → 배터리).
   /// 페어링 정보는 그대로 두고, [resumeLive] 때 다시 붙는다.
   void pauseLive() {

@@ -136,6 +136,11 @@ class FakePush implements PushMessaging {
 
   void tap(int id) => _taps.add(id);
 
+  final _received = StreamController<void>.broadcast();
+
+  /// 앱이 화면에 있을 때 푸시가 옴
+  void receive() => _received.add(null);
+
   @override
   Future<String?> token() async => current;
 
@@ -144,4 +149,7 @@ class FakePush implements PushMessaging {
 
   @override
   Stream<int> get taps => _taps.stream;
+
+  @override
+  Stream<void> get received => _received.stream;
 }

@@ -40,6 +40,7 @@ void main() {
   late Map<int, Map<String, Object?>> piEvents; // 파이에 있는 이벤트 상세 (id → JSON)
   late Map<String, Object?> piSettings; // 파이 설정 (PUT 하면 바뀐다)
   late bool failSettings; // PUT /api/settings 실패시키기
+  late List<Map<String, Object?>> newEvents; // 나중에 생긴 이벤트 (/api/events 맨 앞에 붙는다)
 
   (int, Object?) labelEvent(int id, String? situation) {
     final e = piEvents[id];
@@ -57,6 +58,7 @@ void main() {
     piEvents = {};
     piSettings = {...settingsBody};
     failSettings = false;
+    newEvents = [];
     adapter = FakeAdapter((o) => switch (o.path) {
           '/api/info' when o.headers['Authorization'] == 'Bearer tok' => (200, infoBody),
           '/api/info' => (200, {'name': 'rad2-cloud', 'version': '0.1.0'}), // 토큰 없으면 클라우드 정보만
@@ -67,7 +69,7 @@ void main() {
           '/api/settings' when o.method == 'PUT' => (200, piSettings = {...piSettings, ...(o.data as Map<String, Object?>)}),
           '/api/settings' => (200, piSettings),
           '/api/radar/reconnect' => (200, {'radar': 'connecting'}),
-          '/api/events' => (200, recentBody),
+          '/api/events' => (200, [...newEvents, ...recentBody]),
           '/api/photos/pending' => (200, {'ids': <int>[]}),
           '/api/push_token' => (200, {'ok': true}),
           final p when p.endsWith('/label') => labelEvent(int.parse(p.split('/')[3]), (o.data as Map)['situation'] as String?),
@@ -193,6 +195,40 @@ void main() {
       expect(notes.permissionRequests, 1);
       // 최근 기록은 limit=2 (폰 보관용 따라잡기는 limit=200 으로 따로)
       expect(adapter.requests.where((r) => r.path == '/api/events' && r.queryParameters['limit'] == 2), isNotEmpty);
+    });
+
+    const arrived = {
+      'id': 110, 'kind': 'final', 'person': 'T6', 't': '2026-11-19T15:10:00+09:00',
+      'started_at': '2026-11-19T15:09:40+09:00', 'ended_at': '2026-11-19T15:10:00+09:00',
+      'situation': '귀가', 'prob': 0.9, 'abnormal': false, 'photo': false, 'label': null,
+    };
+
+    testWidgets('WebSocket 이 안 붙어 있으면 10초마다 새 이벤트를 확인해 바로 보인다', (tester) async {
+      await pumpApp(tester, saved: saved);
+      newEvents = [arrived];
+
+      // 붙어 있으면 WebSocket 으로 오니 확인하지 않는다
+      await tester.pump(const Duration(seconds: 11));
+      await tester.pumpAndSettle();
+      expect(find.text('귀가'), findsNothing);
+
+      sockets.single.emit(const LiveSocketState(LiveSocketStatus.retrying, retryIn: Duration(seconds: 8)));
+      await flush(tester);
+      await tester.pump(const Duration(seconds: 10));
+      // 다시 연결하는 중에는 칩이 계속 움직여서 pumpAndSettle 대신 잠깐씩 넘긴다
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('귀가'), findsOneWidget); // 홈 최근 기록
+      expect(await store.get(110), isNotNull); // 폰 저장소(기록 화면)
+    });
+
+    testWidgets('앱이 켜져 있을 때 푸시가 오면 바로 새 이벤트를 받는다', (tester) async {
+      await pumpApp(tester, saved: saved);
+      newEvents = [arrived];
+      push.receive();
+      await tester.pumpAndSettle();
+      expect(find.text('귀가'), findsOneWidget);
     });
 
     testWidgets('프레임이 오면 진행 중 판정 카드, 이상인 사람이 먼저', (tester) async {

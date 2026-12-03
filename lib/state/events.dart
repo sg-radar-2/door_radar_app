@@ -10,6 +10,7 @@ import '../data/local_store.dart';
 import '../data/photo_sync.dart';
 import '../data/models/models.dart';
 import '../data/notifications.dart';
+import '../data/push.dart';
 import 'connection.dart';
 import 'live.dart';
 import 'settings.dart';
@@ -206,9 +207,13 @@ class PhoneKeepDaysNotifier extends Notifier<int> {
 /// - WebSocket 이벤트: 저장소에 넣고, 사진이 있으면 사진 동기화
 final eventSyncProvider = NotifierProvider<EventSyncNotifier, int>(EventSyncNotifier.new);
 
+/// WebSocket 이 안 붙어 있을 때 새 이벤트를 확인하는 간격. null 이면 확인하지 않는다(테스트).
+final eventPollIntervalProvider = Provider<Duration?>((ref) => const Duration(seconds: 10));
+
 class EventSyncNotifier extends Notifier<int> {
   PhotoSync? _photos;
   Future<void>? _catchingUp;
+  Future<void>? _polling;
 
   /// 마지막 사진 동기화 결과 (기기 상태 화면·디버그용)
   PhotoSyncResult? lastPhotoSync;
@@ -239,6 +244,23 @@ class EventSyncNotifier extends Notifier<int> {
         catchUp();
       }
     });
+
+    // WebSocket 이 안 붙어 있으면(클라우드 WS 장애·재연결 중) 주기적으로 새 이벤트 확인.
+    // 붙어 있으면 이벤트가 WebSocket 으로 오니 확인하지 않는다. 앱이 화면에 없으면 쉰다(그동안은 FCM).
+    final every = ref.read(eventPollIntervalProvider);
+    if (every != null) {
+      final timer = Timer.periodic(every, (_) {
+        final c = ref.read(connectionProvider);
+        if (!c.isPaired || c.status == LinkStatus.connected) return;
+        if (ref.read(connectionProvider.notifier).isLivePaused) return;
+        poll();
+      });
+      ref.onDispose(timer.cancel);
+    }
+
+    // 앱이 화면에 있을 때 온 푸시 = 새 이벤트가 생겼다는 신호. 바로 받으러 간다.
+    final pushSub = ref.read(pushMessagingProvider).received.listen((_) => poll());
+    ref.onDispose(pushSub.cancel);
 
     // 앱을 다시 실행한 경우에도 동기화
     scheduleMicrotask(() {
@@ -318,6 +340,32 @@ class EventSyncNotifier extends Notifier<int> {
     }
   }
 
+
+  /// 마지막 이벤트 이후에 새로 생긴 것만 확인 (`/api/events?since=` 한 번).
+  /// 새 이벤트는 WebSocket 으로 온 것처럼 흘려보낸다 → 홈 최근 기록·배너·알림·사진 동기화가 그대로 돈다.
+  /// 새 것이 없으면 요청은 이 한 번뿐이다. 겹쳐 부르면 하나로.
+  Future<void> poll() => _polling ??= _poll().whenComplete(() => _polling = null);
+
+  Future<void> _poll() async {
+    final api = ref.read(piApiProvider);
+    if (api == null) return;
+    try {
+      final since = await _store.latestT();
+      if (since == null) {
+        await catchUp(); // 폰에 아무것도 없으면 처음부터
+        return;
+      }
+      final list = await api.events(since: since, limit: PiServer.maxEventsLimit);
+      if (!ref.mounted || !identical(ref.read(piApiProvider), api)) return;
+      final conn = ref.read(connectionProvider.notifier);
+      // 오래된 것부터 (알림·배너가 가장 최근 것으로 끝나게)
+      for (final e in list.reversed) {
+        if (await _store.get(e.id) == null) conn.injectEvent(e);
+      }
+    } catch (e) {
+      debugPrint('새 이벤트 확인 실패: $e');
+    }
+  }
 
   Future<PhotoSyncResult?> syncPhotos() async {
     final sync = _photos;

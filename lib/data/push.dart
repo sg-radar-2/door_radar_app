@@ -16,6 +16,10 @@ abstract class PushMessaging {
 
   /// 푸시 알림을 눌러 앱이 열렸을 때 이벤트 id (앱이 꺼져 있다 열린 경우 포함)
   Stream<int> get taps;
+
+  /// 앱이 화면에 있을 때 온 푸시. 알림은 띄우지 않고, 새 이벤트를 받으러 가는 신호로만 쓴다
+  /// (WebSocket 이 안 붙어 있어도 바로 반영되게).
+  Stream<void> get received;
 }
 
 /// 푸시를 못 쓸 때 (Firebase 초기화 실패, 테스트)
@@ -30,6 +34,9 @@ class NoPush implements PushMessaging {
 
   @override
   Stream<int> get taps => const Stream.empty();
+
+  @override
+  Stream<void> get received => const Stream.empty();
 }
 
 /// FCM `data.event_id`(문자열) → 이벤트 id
@@ -82,6 +89,9 @@ class FcmPush implements PushMessaging {
   @override
   // ignore: deprecated_member_use
   Stream<String> get tokenRefresh => _m.onTokenRefresh;
+
+  @override
+  Stream<void> get received => FirebaseMessaging.onMessage.map((_) {});
 
   @override
   Stream<int> get taps {
