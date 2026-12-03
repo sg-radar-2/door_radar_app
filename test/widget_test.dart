@@ -387,6 +387,7 @@ void main() {
       expect(find.text('방문 94% · 끝날 때'), findsOneWidget);
       expect(find.text('지나간 길'), findsOneWidget);
       expect(find.text('촬영 사진 없음'), findsOneWidget);
+      expect(find.byKey(EventDetailScreen.photoKey), findsNothing); // 사진이 없으면 크게 보기도 없다
 
       // 지나간 길: 처음엔 전체, 재생하면 실제 속도(0.4초 궤적), 배속을 바꾸면 그만큼 빨리
       await tester.scrollUntilVisible(find.byKey(TrackMapKeys.play), 200);

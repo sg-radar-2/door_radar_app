@@ -32,6 +32,8 @@ class EventDetailScreen extends ConsumerWidget {
   static const yesKey = Key('detail.yes');
   static const otherKey = Key('detail.other');
   static const undoKey = Key('detail.undo');
+  static const photoKey = Key('detail.photo');
+  static const photoCloseKey = Key('detail.photoClose');
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -199,11 +201,27 @@ class _Photo extends ConsumerWidget {
         );
 
     final Widget image;
+    VoidCallback? open;
     if (local != null) {
       // 원본(1920×1080)을 그대로 풀면 늦어서 화면 폭에 맞춰 줄여 디코딩
       final w = (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round();
       image = Image.file(File(local), fit: BoxFit.cover, width: double.infinity, height: double.infinity, cacheWidth: w);
+      open = () => _PhotoViewer.show(context, Image.file(File(local), fit: BoxFit.contain));
     } else if (e.photo && api != null) {
+      open = () => _PhotoViewer.show(
+            context,
+            CachedNetworkImage(
+              imageUrl: api.photoUrl(e.id),
+              httpHeaders: api.authHeaders,
+              fit: BoxFit.contain,
+              placeholder: (_, _) => const Center(
+                child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.subtle)),
+              ),
+              errorWidget: (_, _, _) => const Center(
+                child: Text('사진을 불러오지 못했어요', style: TextStyle(fontSize: 12, color: AppColors.onDarkMuted)),
+              ),
+            ),
+          );
       image = CachedNetworkImage(
         imageUrl: api.photoUrl(e.id),
         httpHeaders: api.authHeaders,
@@ -219,7 +237,7 @@ class _Photo extends ConsumerWidget {
       image = Center(child: placeholder(e.photo ? '기기에 연결되면 사진을 받아 와요' : '촬영 사진 없음'));
     }
 
-    return ClipRRect(
+    final photo = ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.photo),
       child: Container(
         height: 210,
@@ -258,6 +276,58 @@ class _Photo extends ConsumerWidget {
               ),
           ],
         ),
+      ),
+    );
+
+    if (open == null) return photo;
+    return Semantics(
+      button: true,
+      label: '사진 크게 보기',
+      child: GestureDetector(key: EventDetailScreen.photoKey, onTap: open, child: photo),
+    );
+  }
+}
+
+/// 사진 크게 보기: 검은 전체 화면, 두 손가락으로 확대·이동, 닫기 버튼이나 뒤로 가기로 닫는다.
+class _PhotoViewer extends StatelessWidget {
+  const _PhotoViewer({required this.image});
+
+  final Widget image;
+
+  static Future<void> show(BuildContext context, Widget image) => showDialog<void>(
+        context: context,
+        useSafeArea: false,
+        barrierColor: AppColors.ink,
+        builder: (_) => _PhotoViewer(image: image),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      backgroundColor: AppColors.ink,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          InteractiveViewer(
+            minScale: 1,
+            maxScale: 5,
+            child: Center(child: image),
+          ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpace.screenH),
+                child: _CircleButton(
+                  key: EventDetailScreen.photoCloseKey,
+                  icon: Icons.close,
+                  label: '닫기',
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
