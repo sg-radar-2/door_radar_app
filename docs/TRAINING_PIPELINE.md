@@ -6,6 +6,20 @@
 지금은 정답이 파이 DB에 저장만 되고 학습에는 쓰이지 않는다.
 같은 서버로 보내는 백그라운드 알림(푸시)도 TODO 5에 함께 둔다. 앱↔클라우드↔파이 연결 자체는 SPEC 9장(초안).
 
+> **2026-12-05 변경: 정답은 클라우드에 모은다.** 앱이 클라우드로만 통신하게 되면서 정답(`label`)은 클라우드 DB에만 남고 파이에는 오지 않는다.
+> 그래서 파이가 final마다 레이더 행을 클라우드에 올리고, 클라우드가 정답과 묶어 zip으로 내보내면 우리가 손으로 학습한다.
+> 클라우드에 요청한 API: `../pi_server/docs/CLOUD_API_VIDEO_TRAINING.md` B장. 아래 TODO 1~3은 이 흐름으로 고쳤다. 4(모델 자동 배포)는 그대로 나중 일.
+
+```
+앱 ──정답──▶ 클라우드 events.label
+파이 ──final + person_key──▶ 클라우드 events      ──┐
+파이 ──rows/<id>.json.gz──▶ 클라우드 event_rows    ──┤ 정답 붙은 사람만 묶음
+                                                     ▼
+            GET /api/admin/training/export → zip (labels.jsonl + rows/*.json.gz)
+                                                     ▼
+ 우리(손으로): zip → labels.csv + *_tracks_raw.csv → train_situation.py → 테스트 비교 → deploy.ps1
+```
+
 ## 지금 있는 것
 
 | 위치                                                  | 하는 일                                                                                                                        |
@@ -49,13 +63,18 @@
 - [ ] **파이**: `POST /api/events/{id}/label`이 `{"situation": null}`을 받으면 DB의 `label`을 `null`로 되돌리기 (앱 "되돌리기")
 - [x] **앱**: README 실제 파이 체크리스트의 "labels.csv에 남는다"를 "DB의 label에 남는다"로 고치기
 
-### 1. 손으로 한 바퀴 (서버 없이)
+### 1. 클라우드에 모으기 (2026-12-05 클라우드 요청, 위 그림)
 
-- [ ] **파이**: 내보내기 스크립트 `export_labels.py`
-  - 정답 붙은 이벤트마다 `rows/<날짜>/<id>.json.gz` → `<id>_tracks_raw.csv`로 변환
-  - `labels.csv` 한 줄: `file=<id>_tracks_raw.csv, situation=<label>, split=train, decide_s=(비움), target_id=(비움)`
-  - 결과를 zip 하나로 (`scp`로 PC에 가져오기)
-- [ ] **학습**: `train_situation.py`가 내보낸 `_tracks_raw.csv`를 그대로 읽는지 확인. 행 형식이 다르면 변환 쪽을 맞춘다
+- [x] **파이**: 이벤트 본문에 `person_key`(`<BOOT>:<사람 키>`), `model` 더하기 (`cloud.py` `payload`). 지금 클라우드가 모르는 필드는 무시하므로 먼저 넣어도 됨 (2026-12-05, 배포 전)
+- [x] **파이**: final마다 `rows/<날짜>/<id>.json.gz`를 `POST /api/device/events/{id}/rows`로 올리기 (outbox에 사진과 같은 방식, 내용이 바뀌면 다시. 클라우드에 경로가 없으면 6시간마다 재시도)
+- [ ] **클라우드**: `person_key`·`model`·`labeled_at` 칸, `event_rows`, 내보내기 API (요청 문서 B장)
+
+### 1-1. 손으로 한 바퀴
+
+- [x] **우리**: 변환 스크립트 `pi_server/tools/dataset_from_export.py` (`--prefix`로 기존 정답 표에 붙일 경로)
+  - zip의 `rows/<id>.json.gz` → `<id>_tracks_raw.csv` (행 열이 `_tracks_raw.csv`와 같아서 JSON → CSV만)
+  - `labels.jsonl` → `labels.csv` 한 줄: `file=<id>_tracks_raw.csv, situation=<label>, split=train, decide_s=(비움), target_id=(비움), session=실시간`
+- [ ] **학습**: `train_situation.py`가 변환한 `_tracks_raw.csv`를 그대로 읽는지 확인 (`time_s, target_id, x, y` 필요)
 - [ ] **학습**: 고정 테스트 세트 정하기 (지금 `split=test` 녹화 + 시연 환경 녹화 몇 개). 앞으로 모든 모델을 이걸로 비교
 - [ ] **학습**: 기존 녹화 + 내보낸 정답으로 다시 학습 → 테스트 세트에서 기존 모델과 비교
 - [ ] **파이**: `deploy.ps1`로 새 모델 올리고 재시작 → 앱 기기 상태 화면에서 모델 이름 확인
@@ -63,12 +82,9 @@
 
 ### 2. 업로드 자동화
 
-- [ ] **서버**: 기기 등록 + 기기별 토큰. HTTPS
-- [ ] **서버**: `POST /upload` (이벤트 요약 + rows 파일), 받은 id 목록 응답
-- [ ] **파이**: 사진 동기화처럼 "안 올린 것 → 올리기 → 받은 것만 표시". 정답이 나중에 바뀌면 다시 올림
-- [ ] **파이**: 30일 보관 안에 올라가도록 하루 한 번 업로드 (실패하면 다음 날 재시도)
+1장으로 대신한다(파이가 final마다 바로 올림, 정답은 이미 클라우드에 있음).
 
-### 3. 서버 학습·검증
+### 3. 서버 학습·검증 (나중. 지금은 1-1을 손으로)
 
 - [ ] **서버**: 모은 데이터로 `train_situation.py` 실행 (주기 또는 정답 N개 쌓이면)
 - [ ] **서버**: 고정 테스트 세트로 새 모델과 현재 모델 비교. **이상 상황 놓침이 늘면 공개하지 않음**

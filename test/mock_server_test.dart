@@ -92,6 +92,28 @@ void main() {
     expect(conn.message, contains('페어링 코드를 다시'));
     expect(conn.device, device); // 주소는 남는다
   }, skip: skip);
+
+  test('영상: video 인 이벤트 → 재생 주소 → 토큰 없이 받기, 없는 이벤트는 no_video', () async {
+    final api = PiApi(device: device!);
+    await api.pair(code);
+    final events = await api.events(limit: 50);
+    final withVideo = events.where((e) => e.video).toList();
+    if (withVideo.isEmpty) return markTestSkipped('목 서버에 ffmpeg 가 없어 영상이 없음');
+    expect(withVideo.first.videoDurationS, 12.0);
+
+    final link = await api.video(withVideo.first.id);
+    expect(link.triggerS, 5.0);
+    final dir = await Directory.systemTemp.createTemp('door_video');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = '${dir.path}/v.mp4';
+    await api.downloadVideo(link.url, file);
+    final head = File(file).readAsBytesSync().sublist(4, 8);
+    expect(String.fromCharCodes(head), 'ftyp');
+    expect(File(file).lengthSync(), link.bytes);
+
+    final none = events.firstWhere((e) => !e.video);
+    await expectLater(api.video(none.id), throwsA(isA<PiApiException>().having((e) => e.code, 'code', 'no_video')));
+  }, skip: skip);
 }
 
 extension<T> on Stream<T> {

@@ -18,6 +18,11 @@ push_token, 503 pi_offline, 사진은 모든 폰이 받으면 지움)을 더한�
 
 실제 파이처럼 토큰은 껐다 켜도 남는다(mock_state.json). 이벤트 id 도 이어서 매겨 재사용하지 않는다.
 이벤트·사진은 메모리에만 있어서 켤 때마다 오늘치 6개로 다시 시작한다.
+
+영상(../pi_server/docs/CLOUD_API_VIDEO_TRAINING.md A장): 사진이 있는 이벤트에 12초 영상이 붙는다.
+켤 때 ffmpeg 로 mock_clip.mp4 를 한 번 만들고(ffmpeg 가 없으면 영상 없음), GET /api/events/{id}/video 는
+서명 URL 흉내인 /mock/videos/<id>.mp4?sig=… 를 준다(토큰 없이 열림, Range 지원). 실시간 대본은 촬영 7초 뒤에
+영상이 붙어 같은 이벤트를 다시 보낸다(실제 클라우드처럼). 바깥 파이 모드는 영상이 없다.
 """
 
 from __future__ import annotations
@@ -30,6 +35,8 @@ import os
 import random
 import secrets
 import socket
+import shutil
+import subprocess
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -37,7 +44,7 @@ from typing import Any
 
 import uvicorn
 from fastapi import Depends, FastAPI, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from PIL import Image, ImageDraw
 
 KST = timezone(timedelta(hours=9))
@@ -50,6 +57,8 @@ NORMAL = ["통과", "귀가", "외출", "방문", "배달"]
 ABNORMAL = ["장시간 체류", "배회", "반복 접근"]
 SITUATIONS = NORMAL + ABNORMAL
 
+VIDEO_FILE = Path(__file__).with_name("mock_clip.mp4")  # 모든 이벤트가 같이 쓰는 가짜 영상
+VIDEO_S, VIDEO_TRIGGER_S, VIDEO_POST_S = 12.0, 5.0, 7.0
 STATE_FILE = Path(__file__).with_name("mock_state.json")  # 토큰·다음 이벤트 id (실제 파이는 DB)
 
 TOKENS: set[str] = set()
@@ -126,10 +135,41 @@ def save_state() -> None:
         pass
 
 
+def make_video() -> bool:
+    """가짜 영상(1280×720, 12초, faststart)을 한 번 만든다. ffmpeg 가 없으면 False."""
+    if VIDEO_FILE.exists():
+        return True
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        print("ffmpeg 가 없어 영상 없이 시작합니다 (video: false)")
+        return False
+    try:
+        subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-f", "lavfi",
+                        "-i", f"testsrc=size=1280x720:rate=15:duration={VIDEO_S:g}",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(VIDEO_FILE)],
+                       check=True, timeout=60)
+        return True
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"가짜 영상을 못 만들었습니다: {exc}")
+        VIDEO_FILE.unlink(missing_ok=True)
+        return False
+
+
+VIDEO_OK = False  # lifespan 에서 make_video()
+
+
+def with_video(ev: dict[str, Any], on: bool) -> dict[str, Any]:
+    ev["video"] = on and VIDEO_OK
+    ev["video_duration_s"] = VIDEO_S if ev["video"] else None
+    return ev
+
+
 def add_event(ev: dict[str, Any]) -> dict[str, Any]:
     global _next_id
     _next_id += 1
     ev["id"] = _next_id
+    ev.setdefault("video", False)
+    ev.setdefault("video_duration_s", None)
     if ev["kind"] == "final":
         ev.setdefault("also", [])
     EVENTS[ev["id"]] = ev
@@ -172,23 +212,23 @@ def seed_events() -> None:
         abnormal = sit in ABNORMAL
         pts = straight((1.8, 2.6), (0.2, 0.5), max(int(dur * 5), 2))
         if photo:
-            add_event({
+            add_event(with_video({
                 "kind": "camera", "person": person, "t": iso(start + timedelta(seconds=min(dur, 53))),
                 "started_at": iso(start), "ended_at": None, "situation": sit, "prob": prob,
                 "abnormal": abnormal, "photo": True, "label": None,
-            })
+            }, True))
         behaviors = [{"situation": sit, "prob": prob, "source": "progress" if abnormal else "end"}]
         if end_sit != sit:
             behaviors.append({"situation": end_sit, "prob": 0.94, "source": "end"})
         reason = (f"이상 행동 우선: 진행 중 {sit} {round(prob * 100)}% → 끝날 때 판정 {end_sit} 94% 대신"
                   if end_sit != sit else f"끝날 때 판정 {sit} {round(prob * 100)}%")
-        add_event({
+        add_event(with_video({
             "kind": "final", "person": person, "t": iso(start + timedelta(seconds=dur)),
             "started_at": iso(start), "ended_at": iso(start + timedelta(seconds=dur)),
             "situation": sit, "prob": prob, "abnormal": abnormal, "end_situation": end_sit,
             "behaviors": behaviors, "reason": reason, "path": path, "photo": photo, "label": None,
             "track": track_of(pts),
-        })
+        }, photo))
 
 
 # ---------------------------------------------------------------- 실시간 대본
@@ -231,6 +271,18 @@ async def broadcast(msg: dict[str, Any]) -> None:
             CLIENTS.discard(ws)
 
 
+async def attach_video_later(camera_ev: dict[str, Any]) -> None:
+    """실제 파이처럼 뒤 7초를 찍은 뒤 영상이 붙는다. 붙으면 그 이벤트(와 이미 나온 같은 사람의 final)를 다시 보낸다."""
+    await asyncio.sleep(VIDEO_POST_S / SPEED)
+    if not VIDEO_OK:
+        return
+    for ev in list(EVENTS.values()):
+        if ev is camera_ev or (ev["kind"] == "final" and ev["person"] == camera_ev["person"]
+                               and ev["started_at"] == camera_ev["started_at"]):
+            with_video(ev, True)
+            await broadcast({"type": "event", "event": summary(ev)})
+
+
 async def live_loop() -> None:
     dt = 1 / FPS
     person_no = 10
@@ -241,6 +293,7 @@ async def live_loop() -> None:
             pts = scene_points(name)
             start = now()
             camera_sent = False
+            camera_ev: dict[str, Any] | None = None
             dwell_from: int | None = None
             for i, (x, y) in enumerate(pts):
                 await wait_pi()
@@ -265,6 +318,8 @@ async def live_loop() -> None:
                             "photo": True, "label": None,
                         })
                         await broadcast({"type": "event", "event": summary(ev)})
+                        camera_ev = ev
+                        asyncio.create_task(attach_video_later(ev))
                 else:
                     still = 0.0
                 await broadcast_frame({
@@ -292,6 +347,9 @@ async def live_loop() -> None:
                 "path": {"통과": "왼쪽 외곽 → 오른쪽 외곽", "방문": "외곽에서 들어옴(2.9m) → 외곽으로 사라짐(3.4m)",
                          "장시간 체류": "외곽에서 들어옴(2.9m) → 문으로 사라짐(0.4m)"}[name],
                 "photo": camera_sent, "label": None, "track": track_of(pts),
+                # 같은 사람의 촬영 영상을 같이 쓴다 (아직 안 붙었으면 붙을 때 함께)
+                "video": bool(camera_ev and camera_ev.get("video")),
+                "video_duration_s": camera_ev.get("video_duration_s") if camera_ev else None,
             }
             # 사람 없는 시간. final 은 실제 파이처럼 사라지고 3초 뒤에 나간다 (t 는 사라진 시각)
             for k in range(4 * FPS):
@@ -316,7 +374,9 @@ async def offline_heartbeat() -> None:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     global PI_ONLINE
+    global VIDEO_OK
     load_state()
+    VIDEO_OK = not EXTERNAL and make_video()
     if EXTERNAL:
         PI_ONLINE = False  # 파이가 /pi/ws 로 붙으면 online
         task = asyncio.create_task(offline_heartbeat())
@@ -509,6 +569,31 @@ async def event_photo(event_id: int, thumb: int = 0, _: str = Depends(require_to
                 pass
         raise ApiError(404, "no_photo", "사진이 아직 클라우드에 없어요. 잠시 뒤 다시 받아요.")
     return Response(jpeg, media_type="image/jpeg")
+
+
+@app.get("/api/events/{event_id}/video")
+def event_video(event_id: int, request: Request, _: str = Depends(require_token)) -> dict[str, Any]:
+    """재생 주소 (CLOUD_API_VIDEO_TRAINING.md A2). 실제 클라우드는 오브젝트 스토리지의 서명 URL."""
+    ev = get_event(event_id)
+    if not ev.get("video") or not VIDEO_FILE.exists():
+        raise ApiError(404, "no_video", "이 이벤트에는 영상이 없습니다.")
+    expires = datetime.now(timezone.utc) + timedelta(hours=1)
+    base = str(request.base_url).rstrip("/")
+    return {
+        "url": f"{base}/mock/videos/{event_id}.mp4?sig={secrets.token_hex(8)}",
+        "expires_at": expires.isoformat(timespec="seconds"),
+        "bytes": VIDEO_FILE.stat().st_size,
+        "duration_s": VIDEO_S,
+        "trigger_s": VIDEO_TRIGGER_S,
+    }
+
+
+@app.get("/mock/videos/{event_id}.mp4")
+def mock_video_file(event_id: int, sig: str = "") -> FileResponse:
+    """서명 URL 흉내: 토큰 헤더 없이 열린다. FileResponse 가 Range(206)를 지원해 플레이어가 끊어 받는다."""
+    if not sig or event_id not in EVENTS or not VIDEO_FILE.exists():
+        raise ApiError(403, "bad_signature", "서명이 없거나 틀렸습니다.")
+    return FileResponse(VIDEO_FILE, media_type="video/mp4")
 
 
 @app.post("/api/events/{event_id}/label")

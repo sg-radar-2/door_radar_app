@@ -182,6 +182,25 @@ class PiApi {
         return Uint8List.fromList(res.data!);
       });
 
+  /// 이상 상황 전후 영상의 재생 주소. 없거나 보관 기간이 지났으면 404 `no_video`.
+  Future<VideoLink> video(int id) => _guard(() async {
+        final res = await dio.get<Map<String, dynamic>>('/api/events/$id/video');
+        final link = VideoLink.fromJson(res.data!);
+        // 클라우드가 자기 경로("/api/videos/…")로 줄 수도 있어서 상대 주소면 클라우드 주소를 붙인다
+        return link.url.startsWith('/') ? link.copyWith(url: '${dio.options.baseUrl}${link.url}') : link;
+      });
+
+  /// [VideoLink.url] 을 파일로 받는다. 서명 URL 이라 토큰 헤더를 붙이지 않게 따로 만든 Dio 로 받는다
+  /// (오브젝트 스토리지는 서명과 Authorization 헤더가 같이 오면 거절한다).
+  Future<void> downloadVideo(String url, String savePath) => _guard(() async {
+        final plain = Dio(BaseOptions(connectTimeout: const Duration(seconds: 30), receiveTimeout: const Duration(seconds: 60)));
+        try {
+          await plain.download(url, savePath);
+        } finally {
+          plain.close();
+        }
+      });
+
   /// 이 폰(토큰)이 아직 안 받은 사진의 이벤트 id
   Future<List<int>> pendingPhotos() => _guard(() async {
         final res = await dio.get<Map<String, dynamic>>('/api/photos/pending');

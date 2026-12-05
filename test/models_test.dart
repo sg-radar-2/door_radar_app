@@ -46,6 +46,8 @@ const eventDetailJson = '''
   "reason": "이상 행동 우선: 진행 중 장시간 체류 100% → 끝날 때 판정 방문 94% 대신",
   "path": "외곽에서 들어옴(2.4m) → 문으로 사라짐(0.5m)",
   "photo": true,
+  "video": true,
+  "video_duration_s": 12.0,
   "label": null,
   "track": [[0.0, 1.71, 1.66], [0.2, 1.65, 1.61]]
 }
@@ -122,6 +124,29 @@ void main() {
       for (final key in src.keys) {
         expect(out[key], src[key], reason: key);
       }
+    });
+
+    test('영상 필드: 없으면 video false, 있으면 그대로 왕복', () {
+      final src = jsonDecode(eventDetailJson) as Map<String, dynamic>
+        ..remove('video')
+        ..remove('video_duration_s'); // 영상 필드가 없는 예전 클라우드
+      expect(Event.fromJson(src).video, isFalse);
+      expect(Event.fromJson(src).videoDurationS, isNull);
+      final withVideo = {...src, 'video': true, 'video_duration_s': 12.0};
+      final ev = Event.fromJson(withVideo);
+      expect(ev.video, isTrue);
+      expect(ev.videoDurationS, 12.0);
+      expect(roundTrip(ev.toJson()), withVideo);
+    });
+
+    test('영상 주소 /api/events/{id}/video', () {
+      final link = VideoLink.fromJson({
+        'url': 'https://x/v.mp4?sig=1', 'expires_at': '2026-12-05T13:20:00+00:00',
+        'bytes': 3145728, 'duration_s': 12, 'trigger_s': 5.0,
+      });
+      expect(link.durationS, 12.0);
+      expect(link.triggerS, 5.0);
+      expect(VideoLink.fromJson({'url': 'u'}).bytes, isNull);
     });
 
     test('목록 형식 (track·behaviors 없음)', () {

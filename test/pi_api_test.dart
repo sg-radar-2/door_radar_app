@@ -85,4 +85,29 @@ void main() {
     expect(api.photoUrl(128, thumb: true), 'http://10.0.2.2:8080/api/events/128/photo?thumb=1');
     expect(api.authHeaders, {'Authorization': 'Bearer tok'});
   });
+
+  test('영상 주소: 서명 URL 은 그대로, 상대 주소는 클라우드 주소를 붙인다, 없으면 no_video', () async {
+    var url = 'https://bucket.example/videos/abc.mp4?X-Amz-Signature=1';
+    final adapter = FakeAdapter((o) => switch (o.path) {
+          '/api/events/7/video' => (200, {'url': url, 'expires_at': '2026-12-05T13:20:00+00:00', 'bytes': 3145728,
+              'duration_s': 12.0, 'trigger_s': 5.0}),
+          _ => (404, {'error': 'no_video', 'message': ''}),
+        });
+    final api = fakeApi(device, 'tok', adapter);
+
+    final link = await api.video(7);
+    expect(link.url, url);
+    expect(link.durationS, 12.0);
+    expect(link.triggerS, 5.0);
+    expect(link.bytes, 3145728);
+    expect(adapter.requests.last.headers['Authorization'], 'Bearer tok');
+
+    url = '/api/videos/tok123.mp4';
+    expect((await api.video(7)).url, 'http://10.0.2.2:8080/api/videos/tok123.mp4');
+
+    await expectLater(
+      api.video(8),
+      throwsA(isA<PiApiException>().having((e) => e.code, 'code', 'no_video').having((e) => e.statusCode, 'status', 404)),
+    );
+  });
 }
