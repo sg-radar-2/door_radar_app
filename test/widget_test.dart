@@ -466,12 +466,14 @@ void main() {
       expect(find.text('판정이 맞나요?'), findsOneWidget);
       expect(piEvents[302]!['label'], isNull);
 
+      await tester.ensureVisible(find.byKey(EventDetailScreen.otherKey)); // 카드 높이가 바뀌어 스크롤 위치가 달라짐
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(EventDetailScreen.otherKey));
       await tester.pumpAndSettle();
       expect(find.text('어떤 상황이었나요?'), findsOneWidget);
       await tester.tap(find.text('방문').last);
       await tester.pumpAndSettle();
-      expect(find.text('정답: 방문 · labels.csv로 내보낼 수 있어요'), findsOneWidget);
+      expect(find.text('정답: 방문 · 다음 학습 데이터로 쓰여요'), findsOneWidget);
       expect(piEvents[302]!['label'], '방문');
 
       // 뒤로 → 기록

@@ -598,13 +598,9 @@ def mock_video_file(event_id: int, sig: str = "") -> FileResponse:
 
 @app.post("/api/events/{event_id}/label")
 async def event_label(event_id: int, request: Request, _: str = Depends(require_token)) -> dict[str, Any]:
+    # 실제 클라우드처럼 클라우드(여기서는 메모리)에만 저장하고 파이에는 넘기지 않는다 (SPEC 9.0). 파이가 꺼져도 된다
     ev = get_event(event_id)
     situation = (await request.json()).get("situation")
-    if EXTERNAL:
-        result = await forward_cmd("POST", f"/api/events/{event_id}/label", {"situation": situation})
-        ev["label"] = situation
-        return result if isinstance(result, dict) else summary(ev)
-    require_pi()
     if situation is None:  # 되돌리기: 정답 지우기
         ev["label"] = None
         return summary(ev)

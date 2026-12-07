@@ -827,7 +827,7 @@ class _LabelCardState extends ConsumerState<_LabelCard> {
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.ink)),
               const SizedBox(height: 2),
               Text(
-                differs ? '정답: $label · labels.csv로 내보낼 수 있어요' : 'labels.csv로 내보낼 수 있어요',
+                differs ? '정답: $label · 다음 학습 데이터로 쓰여요' : '다음 학습 데이터로 쓰여요',
                 style: const TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             ],

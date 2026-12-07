@@ -33,7 +33,7 @@
 | P0 | 홈 실시간 지도와 진행 중 판정 | 사람이 지나갈 때 1초 안에 점이 움직이고 판정 글자가 바뀜 |
 | P0 | 이상 상황 알림 (앱이 켜져 있을 때) | 장시간 체류·배회·반복 접근에서 배너와 소리·진동, 정상 상황은 알림 없음 |
 | P0 | 이벤트 목록·상세, 사진 보기 | 촬영된 사진이 이벤트와 함께 나옴 (밤에는 적외선 흑백) |
-| P1 | 판정에 정답 표시 | 정답이 파이에 저장되고 CSV로 내보낼 수 있음 |
+| P1 | 판정에 정답 표시 | 정답이 클라우드에 저장되고, 관리자가 학습 데이터(zip → `labels.csv`)로 내보낼 수 있음 (`pi_server/docs/CLOUD_API_VIDEO_TRAINING.md` B) |
 | P1 | 설정 화면 | 바꾼 값이 다음 판정부터 적용됨, 휴대폰 보관 기본 300일(7~730일) |
 | P1 | 사진을 폰으로 받아 보관, 갤러리에 저장 | 앱을 열면 클라우드에서 안 받은 사진을 받아 오고, 보관 기간이 지난 사진은 앱이 지움 |
 | P1 | 기기 상태 화면 | 레이더가 끊기면 홈과 상태 화면에 표시, 남은 저장 공간 표시 |
@@ -251,7 +251,7 @@
 | 연결 순서 | `POST /api/pair {"code"}` → 토큰 → `GET /api/info`. 지금 클라우드의 `/api/info`는 토큰 없이도 같은 고정 값을 준다(9.0) |
 | 페어링 코드 | 클라우드 환경변수 `RAD2_PAIR_CODE`의 6자리 고정 코드(9.0). 기기가 한 대라 코드 하나로 충분하다. 파이 `pair_code.txt`도 같은 값으로 맞춰 두면 시연 때 헷갈리지 않는다 |
 | 파이 접속 상태 | `/api/status`와 프레임에 `"pi": "online" \| "offline"` 추가. 파이가 끊겨 있으면 클라우드가 1초마다 `{"type": "frame", "t": ..., "radar": "disconnected", "pi": "offline", "people": []}`를 보낸다(앱의 2초 감시가 소켓을 끊지 않게) |
-| 오프라인 때 요청 | 파이가 필요한 요청(`PUT /api/settings`, `POST /api/radar/reconnect`, `POST .../label`)은 503 `pi_offline`. 저장된 것만 읽는 요청(`/api/events`, `/api/settings` GET)은 마지막 값으로 답한다 |
+| 오프라인 때 요청 | 파이가 필요한 요청(`PUT /api/settings`, `POST /api/radar/reconnect`)은 503 `pi_offline`. 정답(`POST .../label`)은 클라우드에만 저장하므로 파이가 꺼져 있어도 된다. 저장된 것만 읽는 요청(`/api/events`, `/api/settings` GET)은 마지막 값으로 답한다 |
 | 푸시 토큰 | `PUT /api/push_token {"token": "<FCM 토큰>"}` 추가. 앱 토큰(=폰)마다 하나 |
 
 ### 9.2 사진 (폰이 보관, 클라우드는 잠깐)
@@ -305,7 +305,7 @@ POST /pi/register   {"enroll_secret": "<팀이 나눠 준 값>", "name": "doorra
 {"type": "photo_request", "ids": [128, 131]}             // 이 사진들을 다시 올려 달라 (클라우드에서 지운 뒤 늦게 연 폰)
 ```
 
-- `cmd`는 세 가지뿐이다: `PUT /api/settings`, `POST /api/radar/reconnect`, `POST /api/events/{id}/label`. 파이는 **자기 로컬 API를 그대로 불러** HTTP 코드와 본문을 `cmd_result`로 돌려준다. 클라우드는 그 결과를 앱에 그대로 준다(오류 본문 `{"error", "message"}` 포함).
+- `cmd`는 두 가지뿐이다: `PUT /api/settings`, `POST /api/radar/reconnect`(정답은 클라우드 DB에만 저장하고 파이에 보내지 않는다, 9.0). 파이는 **자기 로컬 API를 그대로 불러** HTTP 코드와 본문을 `cmd_result`로 돌려준다. 클라우드는 그 결과를 앱에 그대로 준다(오류 본문 `{"error", "message"}` 포함).
 - 클라우드는 5초 안에 `cmd_result`가 없으면 앱에 504 `pi_timeout`, 파이가 끊겨 있으면 503 `pi_offline`.
 
 **사진 올리기**: `POST /pi/photos/{event_id}` (본문 `image/jpeg`, `?thumb=1`이면 320×180 썸네일), `Authorization: Bearer <device_token>`. 원본과 썸네일을 각각 올린다.
