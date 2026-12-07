@@ -38,6 +38,11 @@ abstract class Event with _$Event {
     String? reason,
     String? path,
     @Default(false) bool photo,
+
+    /// 클라우드에 이상 상황 전후 영상이 있는지 (`GET /api/events/{id}/video`). 영상은 이벤트보다 늦게 붙을 수 있고,
+    /// 클라우드 보관 기간(30일)이 지나면 다시 false.
+    @Default(false) bool video,
+    double? videoDurationS,
     String? label,
 
     /// `[시작부터 초, x, y]`, 0.2초 간격
@@ -52,6 +57,23 @@ abstract class Event with _$Event {
 
   /// 상세(`/api/events/{id}`)로 받은 것인지
   bool get hasDetail => track != null || behaviors != null;
+}
+
+/// `GET /api/events/{id}/video` 응답. [url] 은 서명된 주소라 인증 헤더 없이 열고, 내용은 해석하지 않는다.
+/// 만료되니 재생·저장할 때마다 새로 받는다.
+@freezed
+abstract class VideoLink with _$VideoLink {
+  const factory VideoLink({
+    required String url,
+    String? expiresAt,
+    int? bytes,
+    double? durationS,
+
+    /// 영상 안에서 이상 후보 순간 (보통 5초 남짓)
+    double? triggerS,
+  }) = _VideoLink;
+
+  factory VideoLink.fromJson(Map<String, Object?> json) => _$VideoLinkFromJson(json);
 }
 
 /// 이벤트 동안 나온 행동. `source`: "progress"(진행 중) / "end"(끝날 때 판정)

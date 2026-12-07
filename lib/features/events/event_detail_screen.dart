@@ -19,10 +19,11 @@ import '../../state/live.dart';
 import '../../state/settings.dart';
 import '../../widgets/situation_chip.dart';
 import '../home/door_map_painter.dart';
+import 'event_video.dart';
 import 'events_screen.dart' show eventDuration;
 
 /// 와이어프레임 EventDetail.dc.html
-/// 사진(폰 저장본 우선), 나온 행동(이상 먼저), 근거, 궤적, 판정 확인(정답 표시), 갤러리에 저장.
+/// 사진(폰 저장본 우선, 영상이 있으면 누르면 재생), 나온 행동(이상 먼저), 근거, 궤적, 판정 확인(정답 표시), 갤러리에 저장.
 class EventDetailScreen extends ConsumerWidget {
   const EventDetailScreen({super.key, required this.eventId});
 
@@ -93,6 +94,7 @@ class _TopBar extends ConsumerWidget {
 
   Future<void> _save(BuildContext context, WidgetRef ref) async {
     final s = stored!;
+    if (s.event.video) return saveEventVideo(context, ref, s.event.id); // 영상이 있으면 영상을 저장
     final messenger = ScaffoldMessenger.of(context);
     try {
       if (!await Gal.hasPermission()) {
@@ -119,7 +121,7 @@ class _TopBar extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final e = stored?.event;
-    final canSave = e != null && e.photo;
+    final canSave = e != null && (e.photo || e.video);
     return Row(
       children: [
         _CircleButton(
@@ -137,7 +139,7 @@ class _TopBar extends ConsumerWidget {
         _CircleButton(
           key: EventDetailScreen.saveKey,
           icon: Icons.download,
-          label: '갤러리에 저장',
+          label: e?.video == true ? '영상을 갤러리에 저장' : '갤러리에 저장',
           onTap: canSave ? () => _save(context, ref) : null,
         ),
       ],
@@ -202,6 +204,7 @@ class _Photo extends ConsumerWidget {
 
     final Widget image;
     VoidCallback? open;
+    final hasVideo = e.video && api != null;
     if (local != null) {
       // 원본(1920×1080)을 그대로 풀면 늦어서 화면 폭에 맞춰 줄여 디코딩
       final w = (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round();
@@ -236,6 +239,8 @@ class _Photo extends ConsumerWidget {
     } else {
       image = Center(child: placeholder(e.photo ? '기기에 연결되면 사진을 받아 와요' : '촬영 사진 없음'));
     }
+    // 영상이 있으면 사진 대신 영상을 연다 (사진은 썸네일처럼 보여 준다)
+    if (hasVideo) open = () => EventVideoViewer.show(context, e.id);
 
     final photo = ClipRRect(
       borderRadius: BorderRadius.circular(AppRadius.photo),
@@ -255,6 +260,25 @@ class _Photo extends ConsumerWidget {
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.ink)),
               ),
             ),
+            if (hasVideo) ...[
+              Center(
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(color: AppColors.ink.withValues(alpha: 0.85), shape: BoxShape.circle),
+                  child: const Icon(Icons.play_arrow_rounded, size: 32, color: AppColors.surface),
+                ),
+              ),
+              Positioned(
+                left: 14,
+                bottom: 14,
+                child: _Badge(
+                  color: AppColors.ink.withValues(alpha: 0.85),
+                  child: Text(videoLengthLabel(e.videoDurationS),
+                      style: const TextStyle(fontSize: 12, color: AppColors.surface)),
+                ),
+              ),
+            ],
             if (local != null)
               Positioned(
                 right: 14,
@@ -282,7 +306,7 @@ class _Photo extends ConsumerWidget {
     if (open == null) return photo;
     return Semantics(
       button: true,
-      label: '사진 크게 보기',
+      label: hasVideo ? '영상 재생' : '사진 크게 보기',
       child: GestureDetector(key: EventDetailScreen.photoKey, onTap: open, child: photo),
     );
   }

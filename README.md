@@ -44,6 +44,7 @@ python server.py
 - 실제 폰에서 안 붙으면 Windows 방화벽에서 Python의 8080 포트(개인 네트워크)를 허용한다.
 - 실시간 대본은 통과 → 방문 → 장시간 체류(15초 머무르면 이상, 1초 뒤 촬영 이벤트)를 반복한다. 최종 판정은 실제 파이처럼 사람이 사라지고 3초 뒤에 온다. `$env:MOCK_SPEED="10"`이면 10배 빨리 돈다.
 - 이벤트·사진은 메모리에만 있어서 서버를 끄면 처음 상태(오늘 이벤트 6개)로 돌아간다. 토큰과 다음 이벤트 번호는 실제 파이처럼 `mock_server/mock_state.json`에 남아서 다시 켜도 앱은 그대로 붙는다(다시 페어링하려면 이 파일을 지운다). 번호를 이어 매기므로 다시 켤 때마다 오늘치 6개가 새 번호로 폰 기록에 더해진다.
+- 영상: 사진이 있는 이벤트(오늘치의 반복 접근·장시간 체류, 실시간 대본의 장시간 체류)에 12초 가짜 영상이 붙는다. 켤 때 ffmpeg로 `mock_server/mock_clip.mp4`(git 제외)를 한 번 만들고, ffmpeg가 PATH에 없으면 영상 없이 시작한다. 실시간 대본은 촬영 7초 뒤에 영상이 붙는다.
 - 서버를 켠 채로 앱 데이터 층 통합 테스트: `$env:DOOR_RADAR_MOCK="127.0.0.1:8080"; flutter test test/mock_server_test.dart` (변수가 없으면 건너뜀)
 
 ## 실행
@@ -120,9 +121,12 @@ py scripts\check_cloud.py --token <토큰> --send-test-event --device-key <RAD2_
 - [ ] 갤러리 저장 후 사진 앱에 `doorradar_{id}`가 보인다
 - [ ] 사진을 폰이 받은 뒤 클라우드에서 지워진다(`/api/events/{id}/photo` 404), 폰의 사진은 그대로
 - [ ] 설정 → 연결 해제 → 연결 화면, 기록 탭의 사진은 다시 연결해도 남아 있다
+- [ ] (클라우드에 영상 API가 생긴 뒤) 이상 상황 상세에 "영상 12초"와 재생 표시가 뜨고, 누르면 LTE에서도 재생된다. 앞 5초쯤에 이상 후보 순간이 보인다
+- [ ] 영상 화면·상세의 저장 버튼 → 갤러리에 MP4가 생긴다. 30일 지난 이벤트는 "영상이 없어요" 안내
 
 ## 패키지 메모
 
 - 글꼴은 패키지가 아니라 `assets/fonts`에 직접 넣었다(오프라인 시연). Google Fonts 정적 TTF, SIL OFL 1.1.
 - `sqflite_common_ffi` (dev): `test/local_store_test.dart`에서 sqlite 저장소를 PC에서 돌려 보려고. 위젯 테스트는 `MemoryLocalStore`를 쓴다.
+- `video_player`: 이벤트 전후 영상을 클라우드 서명 URL로 스트리밍 재생(SPEC 6장). 저장은 `dio`로 받아 `gal`로 갤러리에.
 - `material_ui`: Flutter 3.47부터 `package:flutter/material.dart` 가 deprecated 되고 Material 위젯이 이 패키지로 옮겨졌다. go_router·riverpod·cached_network_image 도 이미 이걸 쓰므로 `import 'package:material_ui/material_ui.dart'` 로 통일한다.

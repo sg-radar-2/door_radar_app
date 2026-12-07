@@ -8,6 +8,7 @@ import 'package:door_radar_app/data/notifications.dart';
 import 'package:door_radar_app/data/push.dart';
 import 'package:door_radar_app/data/storage.dart';
 import 'package:door_radar_app/features/events/event_detail_screen.dart';
+import 'package:door_radar_app/features/events/event_video.dart';
 import 'package:door_radar_app/features/events/events_screen.dart';
 import 'package:door_radar_app/features/home/home_screen.dart';
 import 'package:door_radar_app/features/connect/connect_screen.dart';
@@ -72,6 +73,7 @@ void main() {
           '/api/events' => (200, [...newEvents, ...recentBody]),
           '/api/photos/pending' => (200, {'ids': <int>[]}),
           '/api/push_token' => (200, {'ok': true}),
+          final p when p.endsWith('/video') => (404, {'error': 'no_video', 'message': '영상이 없습니다.'}),
           final p when p.endsWith('/label') => labelEvent(int.parse(p.split('/')[3]), (o.data as Map)['situation'] as String?),
           final p when p.startsWith('/api/events/') && piEvents.containsKey(int.parse(p.split('/')[3])) =>
             (200, piEvents[int.parse(p.split('/')[3])]),
@@ -477,6 +479,39 @@ void main() {
       await tester.tap(find.byTooltip('뒤로'));
       await tester.pumpAndSettle();
       expect(find.text('오늘 전체'), findsOneWidget);
+    });
+  });
+
+  group('영상', () {
+    const saved = SavedSession(device: PiDevice(host: '10.0.2.2'), token: 'tok');
+
+    testWidgets('영상이 있으면 사진 자리에 재생 표시, 누르면 영상 화면 (없으면 안내) → 닫기', (tester) async {
+      final t = DateTime.now().subtract(const Duration(minutes: 5)).toIso8601String();
+      final ev = {
+        'id': 401, 'kind': 'final', 'person': 'T401', 't': t, 'started_at': t, 'ended_at': t,
+        'situation': '배회', 'prob': 0.9, 'abnormal': true, 'end_situation': '배회', 'photo': false,
+        'video': true, 'video_duration_s': 12.4, 'path': '왼쪽 외곽 → 오른쪽 외곽', 'label': null,
+      };
+      await store.upsert(Event.fromJson(ev));
+      piEvents[401] = ev;
+      await pumpApp(tester, saved: saved);
+      await tester.tap(find.text('기록').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('배회'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('영상 12초'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('영상 재생')), findsOneWidget);
+      expect(find.byTooltip('영상을 갤러리에 저장'), findsOneWidget);
+
+      await tester.tap(find.byKey(EventDetailScreen.photoKey));
+      await tester.pumpAndSettle();
+      expect(adapter.requests.last.path, '/api/events/401/video');
+      expect(find.text('영상이 없어요. 클라우드 보관 기간(30일)이 지나 지워졌을 수 있어요'), findsOneWidget);
+      await tester.tap(find.byKey(EventVideoKeys.close));
+      await tester.pumpAndSettle();
+      expect(find.byKey(EventVideoKeys.close), findsNothing);
+      expect(find.text('영상 12초'), findsOneWidget);
     });
   });
 
