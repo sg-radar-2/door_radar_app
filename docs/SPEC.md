@@ -230,7 +230,7 @@
 | --- | --- |
 | `POST /api/device/events` | 이벤트 올리기(9.3 본문). 헤더 `X-Device-Key`. 저장 뒤 camera 이벤트면 FCM 을 보낸다. 앱 `/ws/live`로는 알리지 않는다 |
 | `POST /api/device/events/{edge_event_id}/photo` | `image/jpeg` 원본(최대 3MB), `?thumb=1`이면 썸네일(최대 512KB). 헤더 `X-Device-Key`. **이벤트를 먼저 올려야** 한다(없으면 404). 원본을 올리면 이벤트 `photo = true` |
-| WS `/ws/device/live?device_id=rad2pi` | 헤더 `X-Device-Key`. 파이가 `{"type": "frame", ...}`(4장 frame 그대로)과 `{"type": "status", "device_id", "radar", ...}`(**평평한 형식**, 9.3 계획의 `status: {...}` 감싸기 아님)를 보낸다. 다른 `type`은 무시. 메모리에만 두고 DB 에 저장하지 않는다. 새 연결이 오면 이전 연결은 끊는다 |
+| WS `/ws/device/live?device_id=rad2pi` | 헤더 `X-Device-Key`. 파이가 `{"type": "frame", ...}`(4장 frame 그대로)과 `{"type": "status", "device_id", "radar", ..., "version", "model", "model_version"}`(**평평한 형식**, 9.3 계획의 `status: {...}` 감싸기 아님)를 보낸다. 끝의 세 키는 2026-12-07에 더했고 `/api/info`와 같은 값이다. 클라우드가 `/api/info`에 쓰도록 요청 중(`pi_server/docs/CLOUD_API_MODEL_INFO.md`). 그 전까지 클라우드는 버린다. 다른 `type`은 무시. 메모리에만 두고 DB 에 저장하지 않는다. 새 연결이 오면 이전 연결은 끊는다 |
 
 - **없는 것 (404)**: `/api/radar/reconnect`, 파이 접속 상태 필드(`pi`), 클라우드 → 파이 명령(`cmd`·`viewers`·`photo_request`), 사진 자동 삭제.
 - **앱의 대응**: 클라우드 `/ws/live`가 `event`를 안 보내므로, 앱은 화면에 있는 동안 **10초마다 `/api/events?since=<마지막 t>`** 로 새 이벤트를 확인하고, 앱이 켜져 있을 때 온 FCM 푸시도 확인 신호로 쓴다(`lib/state/events.dart` `poll()`). 클라우드가 `event`를 보내기 시작해도 안전망으로 남겨 둔다(겹치면 같은 id 라 덮어쓴다).
